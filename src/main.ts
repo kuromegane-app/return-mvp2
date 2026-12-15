@@ -1420,7 +1420,7 @@ async function start(): Promise<void> {
   const camera = new pc.Entity('Camera');
   camera.addComponent('camera', {
     clearColor: new pc.Color(0.035, 0.045, 0.12),
-    fov: 52, nearClip: 0.1, farClip: 850,
+    fov: 58, nearClip: 0.1, farClip: 850,
   });
   app.root.addChild(camera);
   const light = new pc.Entity('DirectionalLight');
@@ -1666,6 +1666,15 @@ async function start(): Promise<void> {
       const road = roadAt(z, ACTIVE_ROAD_POINTS);
       box(`PlannedRoad-${i}`, new pc.Vec3(road.left + road.right, 0.035, 10.04),
         new pc.Vec3((road.right - road.left) * 0.5, 0.045, z), asphalt);
+      // Chunky baked cyan/magenta reflections on the wet road, not expensive real-time SSR.
+      // Decals are render-only; physics and object placement remain unchanged.
+      if (i % 5 === 2) {
+        const r = Math.sin(i * 12.9898) * 43758.5453;
+        const fraction = r - Math.floor(r);
+        const x = (fraction * 1.45 - 0.75) * Math.min(road.left, road.right);
+        box(`RainPuddle-${i}`, new pc.Vec3(5 + i % 4, 0.012, 5.0 + i % 3),
+          new pc.Vec3(x, 0.079, z), cityArt.puddles[i % cityArt.puddles.length]);
+      }
       if (i % 3 === 0) {
         box(`StreetCenterDash-${i}`, new pc.Vec3(0.22, 0.035, 5.8),
           new pc.Vec3((road.right - road.left) * 0.5, 0.083, z), cityArt.lane);
@@ -2011,14 +2020,10 @@ async function start(): Promise<void> {
       addPiece('BraceLeft', new pc.Vec3(0.18, 2.4, 0.18), new pc.Vec3(-1.8, -1.5, 0), signPostMaterial);
       addPiece('BraceRight', new pc.Vec3(0.18, 2.4, 0.18), new pc.Vec3(1.8, -1.5, 0), signPostMaterial);
     } else if (spec.kind === 'wallRound' || spec.kind === 'groundRound') {
-      const segments = 8;
-      for (let s = 0; s < segments; s++) {
-        const a = s / segments * Math.PI * 2;
-        addPiece(`Round-${s}`, new pc.Vec3(1.35, 0.65, 0.28),
-          new pc.Vec3(Math.cos(a) * 1.7, Math.sin(a) * 1.7 + 0.7, 0), panelMat,
-          new pc.Vec3(0, 0, a * 180 / Math.PI + 90));
-      }
-      addPiece('RoundPost', new pc.Vec3(0.22, 3.3, 0.22), new pc.Vec3(0, -1.8, 0), signPostMaterial);
+      // Legacy 'round' JSON stays loadable; its artwork is now a rectangular lightbox.
+      addPiece('SquareTop', new pc.Vec3(3.5, 2.1, 0.30), new pc.Vec3(0, 1.45, 0), panelMat);
+      addPiece('SquareBottom', new pc.Vec3(3.5, 2.1, 0.30), new pc.Vec3(0, -0.65, 0), panelMat);
+      addPiece('SquarePost', new pc.Vec3(0.22, 3.3, 0.22), new pc.Vec3(0, -2.6, 0), signPostMaterial);
     } else {
       addPiece('TallTop', new pc.Vec3(2.4, 2.6, 0.28), new pc.Vec3(0, 1.6, 0), panelMat);
       addPiece('TallBottom', new pc.Vec3(2.4, 2.6, 0.28), new pc.Vec3(0, -1.0, 0), panelMat);
@@ -2135,6 +2140,13 @@ async function start(): Promise<void> {
       // Cars are pure ground obstacles now: no smash-through windows.
       box('CarBody', new pc.Vec3(7.0, 1.7, 3.2), new pc.Vec3(0, 0, 0), vehicleBodyMaterial, rootMoving);
       box('CarRoof', new pc.Vec3(4.2, 1.0, 2.7), new pc.Vec3(0, 1.15, 0), vehicleBodyMaterial, rootMoving);
+      // Emissive pixel headlights / tail lamps read as pools of rain reflections.
+      for (const side of [-1, 1] as const) {
+        box('CarHeadlight', new pc.Vec3(0.65, 0.36, 0.12),
+          new pc.Vec3(side * 2.2, 0.15, -1.69), cityArt.lamp, rootMoving);
+        box('CarTaillight', new pc.Vec3(0.55, 0.32, 0.12),
+          new pc.Vec3(side * 2.2, 0.10, 1.69), cityArt.trim[0], rootMoving);
+      }
       rootMoving.setLocalScale(2.0, 2.0, 2.0);
       halfWidth = 7.0;
       halfHeight = 3.6;
@@ -2254,6 +2266,9 @@ async function start(): Promise<void> {
   visual.setLocalEulerAngles(78, 0, 0);
   ball.addChild(visual);
   app.root.addChild(ball);
+
+  // 40% larger visual silhouette, unchanged 0.6m physics sphere.
+  visual.setLocalScale(1.4, 1.4, 1.4);
 
   const playerShadow = new pc.Entity('PlayerGroundShadow');
   playerShadow.addComponent('render', {
@@ -2390,8 +2405,8 @@ async function start(): Promise<void> {
     const position = ball.getPosition();
     const alpha = snap ? 1 : 1 - Math.exp(-10 * dt);
     cameraAnchor.lerp(cameraAnchor, position, alpha);
-    camera.setPosition(cameraAnchor.x, cameraAnchor.y + 9, cameraAnchor.z - 19);
-    camera.lookAt(cameraAnchor.x, cameraAnchor.y - 1, cameraAnchor.z + 9);
+    camera.setPosition(cameraAnchor.x, cameraAnchor.y + 7.6, cameraAnchor.z - 17);
+    camera.lookAt(cameraAnchor.x, cameraAnchor.y - 0.5, cameraAnchor.z + 13);
   }
 
   function updateAimReadouts(): void {
