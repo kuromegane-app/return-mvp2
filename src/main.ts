@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import './style.css';
 import * as pc from 'playcanvas';
+import { createNeoTokyoArt } from './neoTokyoArt';
 import TOKYO_STAGE_DEFAULT from './stages/tokyo_0000_1500.json';
 
 // STEP 30: progression UX + stage select + milestone clear/overshoot feedback.
@@ -1403,7 +1404,7 @@ async function start(): Promise<void> {
   app.setCanvasResolution(pc.RESOLUTION_AUTO);
   app.maxDeltaTime = 1 / 30;
   app.timeScale = 0;
-  app.scene.ambientLight = new pc.Color(0.52, 0.57, 0.65);
+  app.scene.ambientLight = new pc.Color(0.36, 0.38, 0.56);
 
   // IMPORTANT: initialize the physics world before adding rigid bodies.
   app.start();
@@ -1415,23 +1416,22 @@ async function start(): Promise<void> {
 
   const camera = new pc.Entity('Camera');
   camera.addComponent('camera', {
-    clearColor: new pc.Color(0.88, 0.93, 0.97),
+    clearColor: new pc.Color(0.035, 0.045, 0.12),
     fov: 52, nearClip: 0.1, farClip: 850,
   });
   app.root.addChild(camera);
   const light = new pc.Entity('DirectionalLight');
   light.addComponent('light', {
-    type: 'directional', color: new pc.Color(1, 0.96, 0.9), intensity: 1.25,
+    type: 'directional', color: new pc.Color(0.72, 0.73, 1), intensity: 0.95,
     castShadows: true, shadowResolution: 1024, shadowDistance: 65,
     normalOffsetBias: 0.05, shadowBias: 0.15,
   });
   light.setEulerAngles(50, -30, 0);
   app.root.addChild(light);
 
-  const groundMaterial = material(ACTIVE_ROAD_POINTS ? new pc.Color(0.20, 0.27, 0.32) : new pc.Color(0.34, 0.43, 0.50));
-  const ballMaterial = material(new pc.Color(1, 0.39, 0.13));
-  const lineMaterial = material(new pc.Color(0.58, 0.65, 0.69));
-  const markerMaterial = material(new pc.Color(0.80, 0.87, 0.89));
+  const groundMaterial = material(new pc.Color(0.12, 0.15, 0.24));
+  const lineMaterial = material(new pc.Color(0.19, 0.23, 0.32));
+  const markerMaterial = material(new pc.Color(0.29, 0.36, 0.44));
   const arrowMaterial = material(new pc.Color(1, 0.56, 0.18));
   arrowMaterial.emissive = new pc.Color(0.25, 0.10, 0.01);
   arrowMaterial.update();
@@ -1453,6 +1453,9 @@ async function start(): Promise<void> {
     return item;
   }
 
+  // STEP 41: deterministic PS1-like Tokyo palette/textures; purely visual (zero colliders).
+  const cityArt = createNeoTokyoArt(app);
+
   // Flat test course. This makes vertical motion easy to judge before terrain returns.
   const ground = new pc.Entity('Ground');
   const activeGroundWidth = ACTIVE_ROAD_POINTS ? 270 : CONFIG.courseWidth;
@@ -1472,8 +1475,8 @@ async function start(): Promise<void> {
   // Milestone homes. The player must hit the visible home target; flying over it continues the run.
   const goalMaterial = material(new pc.Color(1.0, 0.75, 0.12));
   goalMaterial.emissive = new pc.Color(0.28, 0.13, 0.01); goalMaterial.update();
-  const homeMaterial = material(new pc.Color(0.92, 0.49, 0.28));
-  const doorMaterial = material(new pc.Color(0.24, 0.19, 0.17));
+  const homeMaterial = material(new pc.Color(0.29, 0.30, 0.48));
+  const doorMaterial = material(new pc.Color(0.07, 0.11, 0.20));
   // milestoneZ determines progression, while z is the independently editable physical location.
   type MilestoneGoal = { milestoneZ: number; x: number; y: number; z: number; label: string; width: number; height: number; depth: number; reward: number };
   const editor1500 = EDITOR_STAGE_DATA?.objects.find((obj) => obj.type === 'goal');
@@ -1586,11 +1589,36 @@ async function start(): Promise<void> {
   windowMaterial.update();
   const roofMaterial = material(new pc.Color(0.16, 0.19, 0.23));
 
-  function staticCityBuilding(name: string, centerX: number, z: number, width: number, height: number, depth: number, mat: pc.StandardMaterial): void {
+  // STEP 41: keep every rigidbody unchanged. Replace only its child meshes with
+  // one pixel-window facade, a chunky roof and occasional baked neon storefront.
+  function retroBuildingVisual(host: pc.Entity, width: number, height: number, depth: number,
+                               variant: number, side: number, shopfront = false): void {
+    const style = Math.abs(variant) % cityArt.facades.length;
+    box('PixelFacade', new pc.Vec3(width, height, depth), new pc.Vec3(), cityArt.facades[style], host);
+    box('LowPolyRoof', new pc.Vec3(width + 0.22, 0.32, depth + 0.22),
+      new pc.Vec3(0, height * 0.5 + 0.17, 0), cityArt.roofs[style % cityArt.roofs.length], host);
+    // Emissive strips are sparse so they don't drown out gameplay rings and coins.
+    if (variant % 4 === 0) {
+      box('RoofNeonEdge', new pc.Vec3(0.16, 0.20, depth + 0.25),
+        new pc.Vec3(-Math.sign(side || 1) * (width * 0.5 + 0.12), height * 0.5, 0),
+        cityArt.trim[style % cityArt.trim.length], host);
+    }
+    if (shopfront && height > 14 && depth > 8) {
+      const face = -Math.sign(side || 1) * (width * 0.5 + 0.16);
+      const signHeight = Math.min(10, Math.max(4.0, height * 0.22));
+      box('PixelNeonShop', new pc.Vec3(0.20, signHeight, 4.3),
+        new pc.Vec3(face, -height * 0.5 + signHeight * 0.5 + 5, 0),
+        cityArt.signs[style % cityArt.signs.length], host);
+    }
+  }
+
+  function staticCityBuilding(name: string, centerX: number, z: number, width: number, height: number, depth: number, _mat: pc.StandardMaterial): void {
     const e = new pc.Entity(name); e.setPosition(centerX, height * 0.5, z);
     e.addComponent('collision', { type: 'box', halfExtents: new pc.Vec3(width*0.5, height*0.5, depth*0.5) });
     e.addComponent('rigidbody', { type: 'static', friction: 0.025, restitution: CONFIG.buildingRestitution });
-    box(`${name}-Visual`, new pc.Vec3(width, height, depth), new pc.Vec3(), mat, e); app.root.addChild(e);
+    const variant = Math.floor(z / 28) + (centerX > 0 ? 2 : 0);
+    retroBuildingVisual(e, width, height, depth, variant, centerX, variant % 5 === 0);
+    app.root.addChild(e);
   }
 
   if (!ACTIVE_ROAD_POINTS) for (let i = 0; i < BUILDING_LAYOUT.length; i++) {
@@ -1629,16 +1657,28 @@ async function start(): Promise<void> {
   // TOKYO 0-1500 sketch: variable road width controls BOTH visible asphalt and the
   // inner faces of roadside buildings. Segments leave small breaks, allowing rebound and recovery.
   if (ACTIVE_ROAD_POINTS) {
-    const asphalt = material(new pc.Color(0.46, 0.49, 0.53));
-    const kerb = material(new pc.Color(0.87, 0.89, 0.87));
+    const asphalt = cityArt.road;
+    const kerb = cityArt.sidewalk;
     for (let z = 5, i = 0; z < 1500; z += 10, i++) {
       const road = roadAt(z, ACTIVE_ROAD_POINTS);
       box(`PlannedRoad-${i}`, new pc.Vec3(road.left + road.right, 0.035, 10.04),
         new pc.Vec3((road.right - road.left) * 0.5, 0.045, z), asphalt);
+      if (i % 3 === 0) {
+        box(`StreetCenterDash-${i}`, new pc.Vec3(0.22, 0.035, 5.8),
+          new pc.Vec3((road.right - road.left) * 0.5, 0.083, z), cityArt.lane);
+      }
       for (const side of [-1, 1] as const) {
         const edgeX = side < 0 ? -road.left : road.right;
         box(`RoadEdge-${side}-${i}`, new pc.Vec3(0.33, 0.045, 9.4),
           new pc.Vec3(edgeX, 0.072, z), kerb);
+        // Visual-only roadside lamps with sparse instancing-equivalent primitives.
+        if (i % 15 === 4) {
+          const lampX = edgeX + side * 1.3;
+          box(`LampPole-${side}-${i}`, new pc.Vec3(0.24, 7.5, 0.24),
+            new pc.Vec3(lampX, 3.75, z), cityArt.roofs[0]);
+          box(`LampHead-${side}-${i}`, new pc.Vec3(1.3, 0.32, 0.65),
+            new pc.Vec3(lampX - side * 0.5, 7.45, z), cityArt.lamp);
+        }
       }
     }
     // Side facades follow the edited boundary and cannot block a route drawn inside it.
@@ -1655,20 +1695,10 @@ async function start(): Promise<void> {
     }
   }
 
-  // STEP 41 model test: only an explicitly selected building swaps its visual to GLB.
-  // Collision remains an Ammo static box from the editor dimensions.
-  // The supplied GLB is Y-up, with model bounds in meters measured in the source file.
-  // Centering/scaling is visual only: no change to layout, physics or saves.
-  const building01Bounds = {
-    min: [-0.27613276, -0.03733530, -0.86333056],
-    max: [0.58349837, 2.17482406, 0.96439189],
-  } as const;
-  type ModelBuildingTarget = { body: pc.Entity; placeholder: pc.Entity; width: number; height: number; depth: number };
-  const modelBuildingTargets: ModelBuildingTarget[] = [];
-
-  // STAGE EDITOR v1.6: Individually placed buildings use the SAME JSON as the editor.
-  // They are actual Ammo static collision bodies, not just visual markers.
-  // Y is the base elevation (0 = street level), width = X, depth = Z.
+  // STEP 41: The previous imported GLB is intentionally retired: it conflicted
+  // with the project's PS1-era art direction. Old stage JSON model=building_01
+  // is still accepted; it now selects a more distinctive procedural neon facade.
+  // Width, height, depth, XYZ and static collision box remain bit-for-bit equivalent.
   if (EDITOR_STAGE_DATA) {
     const editedBuildings = EDITOR_STAGE_DATA.objects.filter((o) => o.type === 'building' && o.z >= 0 && o.z <= 1500);
     editedBuildings.forEach((o, index) => {
@@ -1680,59 +1710,9 @@ async function start(): Promise<void> {
       body.setPosition(o.x, baseY + height * 0.5, o.z);
       body.addComponent('collision', { type: 'box', halfExtents: new pc.Vec3(width * 0.5, height * 0.5, depth * 0.5) });
       body.addComponent('rigidbody', { type: 'static', friction: 0.025, restitution: CONFIG.buildingRestitution });
-      // Keep a box placeholder until GLB load succeeds, so collision/visuals never disappear.
-      const placeholder = box('BuildingVisual', new pc.Vec3(width, height, depth), new pc.Vec3(),
-        index % 2 === 0 ? buildingMaterialA : buildingMaterialB, body);
-      if (o.model === 'building_01') {
-        modelBuildingTargets.push({ body, placeholder, width, height, depth });
-      } else {
-        box('Roof', new pc.Vec3(width + 0.3, 0.3, depth + 0.3),
-          new pc.Vec3(0, height * 0.5 + 0.16, 0), roofMaterial, body);
-        // Window panels remain visual-only; the static box owns the collision.
-        const windowRows = Math.min(5, Math.floor((height - 5) / 7));
-        const windowCols = Math.min(6, Math.floor((depth - 4) / 9));
-        for (let row = 0; row < windowRows; row++) {
-          for (let col = 0; col < windowCols; col++) {
-            const py = -height * 0.5 + 4 + row * 7;
-            const pz = -depth * 0.5 + (col + 0.5) * depth / Math.max(1, windowCols);
-            box(`Window-${row}-${col}`, new pc.Vec3(0.045, 2.2, Math.min(4, depth / Math.max(1, windowCols) * 0.65)),
-              new pc.Vec3(-width * 0.5 - 0.025, py, pz), windowMaterial, body);
-            box(`WindowBack-${row}-${col}`, new pc.Vec3(0.045, 2.2, Math.min(4, depth / Math.max(1, windowCols) * 0.65)),
-              new pc.Vec3(width * 0.5 + 0.025, py, pz), windowMaterial, body);
-          }
-        }
-      }
+      const variant = index + (o.model === 'building_01' ? 3 : 0);
+      retroBuildingVisual(body, width, height, depth, variant, o.x, o.model === 'building_01');
       app.root.addChild(body);
-    });
-  }
-  if (modelBuildingTargets.length > 0) {
-    // Load once, instantiate a distinct render entity for each building.
-    app.assets.loadFromUrl('/assets/models/buildings/building_tokyo_01.glb', 'container', (err, asset) => {
-      if (disposed || !application || err || !asset?.resource) {
-        if (err) console.warn('[Building GLB] load failed. Keeping collision-safe box fallback.', err);
-        return;
-      }
-      // PlayCanvas AssetRegistry.loadFromUrl types `resource` as object here.
-      // A GLB loaded as 'container' provides instantiateRenderEntity().
-      const glbResource = asset.resource as {
-        instantiateRenderEntity: (options?: { castShadows?: boolean }) => pc.Entity;
-      };
-      const center = [0, 1, 2].map((axis) => (building01Bounds.min[axis] + building01Bounds.max[axis]) * 0.5);
-      const size = [0, 1, 2].map((axis) => building01Bounds.max[axis] - building01Bounds.min[axis]);
-      for (const target of modelBuildingTargets) {
-        try {
-          const sx = target.width / size[0], sy = target.height / size[1], sz = target.depth / size[2];
-          const pivot = new pc.Entity('Building01VisualPivot');
-          pivot.setLocalPosition(-center[0] * sx, -center[1] * sy, -center[2] * sz);
-          const visual = glbResource.instantiateRenderEntity({ castShadows: false });
-          visual.setLocalScale(sx, sy, sz);
-          pivot.addChild(visual);
-          target.body.addChild(pivot);
-          target.placeholder.destroy();
-        } catch (error) {
-          console.warn('[Building GLB] instantiation failed. Keeping box fallback.', error);
-        }
-      }
     });
   }
 
@@ -1762,8 +1742,8 @@ async function start(): Promise<void> {
   }
 
   // Ring visuals: 16 short bars form a circle in the XY plane. No collider; crossing is swept in game code.
-  const ringAvailableMaterial = material(new pc.Color(1.0, 0.72, 0.08));
-  ringAvailableMaterial.emissive = new pc.Color(0.35, 0.16, 0.01);
+  const ringAvailableMaterial = material(new pc.Color(0.95, 0.52, 0.98));
+  ringAvailableMaterial.emissive = new pc.Color(0.42, 0.12, 0.46);
   ringAvailableMaterial.update();
   const ringUsedMaterial = material(new pc.Color(0.42, 0.48, 0.52));
   const rings: RingGate[] = [];
@@ -1970,13 +1950,13 @@ async function start(): Promise<void> {
   // Breakable signs now look placed in the city rather than floating on one gameplay plane.
   // Wall signs sit near building facades, rooftop signs sit high, and ground signs have visible posts.
   // They are still game-side hit tests so smashing them never reduces forward speed.
-  const signMaterial = material(new pc.Color(0.95, 0.30, 0.12));
+  const signMaterial = material(new pc.Color(0.94, 0.27, 0.73));
   signMaterial.emissive = new pc.Color(0.18, 0.035, 0.01);
   signMaterial.update();
-  const signAltMaterial = material(new pc.Color(0.16, 0.65, 0.88));
+  const signAltMaterial = material(new pc.Color(0.16, 0.80, 0.84));
   signAltMaterial.emissive = new pc.Color(0.02, 0.12, 0.18);
   signAltMaterial.update();
-  const signPostMaterial = material(new pc.Color(0.72, 0.76, 0.78));
+  const signPostMaterial = material(new pc.Color(0.31, 0.37, 0.50));
   const breakables: BreakableProp[] = [];
   const breakableSpecs = [
     { kind: 'wallVertical', x: 24.0, y: 13.0, z: 190 },
@@ -2017,7 +1997,7 @@ async function start(): Promise<void> {
       if (euler) e.setLocalEulerAngles(euler);
       pieces.push({ entity: e, home: home.clone(), homeEuler: euler?.clone() ?? new pc.Vec3(), velocity: new pc.Vec3(), spin: new pc.Vec3() });
     };
-    const panelMat = i % 2 === 0 ? signMaterial : signAltMaterial;
+    const panelMat = cityArt.signs[i % cityArt.signs.length];
     if (spec.kind === 'wallVertical') {
       addPiece('PanelTop', new pc.Vec3(2.2, 3.0, 0.28), new pc.Vec3(0, 1.5, 0), panelMat);
       addPiece('PanelBottom', new pc.Vec3(2.2, 3.0, 0.28), new pc.Vec3(0, -1.5, 0), panelMat);
@@ -2050,13 +2030,13 @@ async function start(): Promise<void> {
   const landmarkOrange = material(new pc.Color(0.92, 0.24, 0.10));
   landmarkOrange.emissive = new pc.Color(0.09, 0.015, 0.005);
   landmarkOrange.update();
-  const fountainWater = material(new pc.Color(0.32, 0.72, 0.96));
+  const fountainWater = material(new pc.Color(0.12, 0.85, 0.94));
   fountainWater.opacity = 0.50;
   fountainWater.blendType = pc.BLEND_NORMAL;
   fountainWater.depthWrite = false;
   fountainWater.emissive = new pc.Color(0.04, 0.13, 0.18);
   fountainWater.update();
-  const fountainStone = material(new pc.Color(0.58, 0.62, 0.64));
+  const fountainStone = material(new pc.Color(0.21, 0.29, 0.44));
 
   function staticLandmarkBox(name: string, size: pc.Vec3, position: pc.Vec3, mat: pc.StandardMaterial, restitution = 0.35): pc.Entity {
     const e = new pc.Entity(name);
@@ -2129,9 +2109,9 @@ async function start(): Promise<void> {
   // Moving obstacles cross the route from left to right. Their windows are the rewarding weak points.
   // Missing a window can knock the player sideways/upward, but never removes forward speed.
   const vehicleBodyMaterial = material(new pc.Color(0.16, 0.30, 0.46));
-  const trainBodyMaterial = material(new pc.Color(0.62, 0.18, 0.15));
-  const planeBodyMaterial = material(new pc.Color(0.78, 0.82, 0.86));
-  const monorailBodyMaterial = material(new pc.Color(0.88, 0.89, 0.92));
+  const trainBodyMaterial = material(new pc.Color(0.63, 0.23, 0.46));
+  const planeBodyMaterial = material(new pc.Color(0.50, 0.65, 0.79));
+  const monorailBodyMaterial = material(new pc.Color(0.53, 0.58, 0.82));
   const windowMaterialMoving = material(new pc.Color(0.38, 0.78, 0.96));
   windowMaterialMoving.emissive = new pc.Color(0.06, 0.20, 0.28);
   windowMaterialMoving.update();
@@ -2243,10 +2223,32 @@ async function start(): Promise<void> {
     restitution: CONFIG.ballRestitution, linearDamping: CONFIG.linearDamping,
     angularDamping: CONFIG.angularDamping,
   });
-  const visual = new pc.Entity('PlayerVisual');
-  // Disable the physical light shadow. We use a gameplay shadow directly below instead.
-  visual.addComponent('render', { type: 'sphere', material: ballMaterial, castShadows: false });
-  visual.setLocalScale(CONFIG.radius * 2, CONFIG.radius * 2, CONFIG.radius * 2);
+  // Playable collision remains a 0.6m sphere. The low-poly salaryman is visual only.
+  const visual = new pc.Entity('FlyingSalarymanVisual');
+  const suitMat = material(new pc.Color(0.16, 0.18, 0.30));
+  const shirtMat = material(new pc.Color(0.74, 0.76, 0.85));
+  const hairMat = material(new pc.Color(0.07, 0.09, 0.15));
+  const skinMat = material(new pc.Color(0.82, 0.59, 0.49));
+  const bagMat = material(new pc.Color(0.12, 0.13, 0.22));
+  const jetMat = material(new pc.Color(0.25, 0.86, 1.0));
+  jetMat.emissive = new pc.Color(0.20, 0.46, 0.8); jetMat.update();
+  box('SuitTorso', new pc.Vec3(0.78, 0.9, 0.42), new pc.Vec3(0, 0, 0), suitMat, visual);
+  box('WhiteShirt', new pc.Vec3(0.25, 0.66, 0.045), new pc.Vec3(0, 0.05, 0.24), shirtMat, visual);
+  box('RedTie', new pc.Vec3(0.10, 0.5, 0.06), new pc.Vec3(0, -0.04, 0.29), cityArt.trim[0], visual);
+  const head = new pc.Entity('LowPolyHead');
+  head.addComponent('render', { type: 'box', material: skinMat, castShadows: false });
+  head.setLocalScale(0.46, 0.44, 0.42); head.setLocalPosition(0, 0.66, 0.01); visual.addChild(head);
+  box('Hair', new pc.Vec3(0.50, 0.16, 0.44), new pc.Vec3(0, 0.94, 0.01), hairMat, visual);
+  for (const side of [-1, 1] as const) {
+    const arm = box(`Arm-${side}`, new pc.Vec3(0.24, 0.8, 0.3), new pc.Vec3(side * 0.55, 0.03, 0), suitMat, visual);
+    arm.setLocalEulerAngles(0, 0, -side * 28);
+    box(`Leg-${side}`, new pc.Vec3(0.28, 0.76, 0.31), new pc.Vec3(side * 0.22, -0.77, 0), suitMat, visual);
+    box(`Shoe-${side}`, new pc.Vec3(0.31, 0.23, 0.41), new pc.Vec3(side * 0.22, -1.18, 0.05), bagMat, visual);
+  }
+  box('JetBackpack', new pc.Vec3(0.55, 0.55, 0.32), new pc.Vec3(0, 0.02, -0.40), bagMat, visual);
+  box('JetNozzle', new pc.Vec3(0.26, 0.20, 0.18), new pc.Vec3(0, -0.13, -0.65), jetMat, visual);
+  // This points the standing model forward in flight (Y axis of the mesh -> +Z).
+  visual.setLocalEulerAngles(78, 0, 0);
   ball.addChild(visual);
   app.root.addChild(ball);
 
@@ -2376,6 +2378,8 @@ async function start(): Promise<void> {
   function setPhase(next: Phase): void {
     phase = next;
     root!.dataset.phase = next;
+    // Upright before launch; rocket-flight pose once airborne. Visual-only.
+    visual.setLocalEulerAngles(next === 'ready' || next === 'aiming' ? 0 : 78, 0, 0);
   }
 
   function updateCamera(dt: number, snap = false): void {
