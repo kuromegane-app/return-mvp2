@@ -88,6 +88,9 @@ const CONFIG = {
   dropTowerPercent: 35,
 };
 
+// STEP 41B: almost twice the forward pace while keeping established vertical ring routes.
+const FORWARD_PACE = 1.9;
+
 type StageEditorObject = { id: string; type: string; x: number; y: number; z: number; liftY?: number; maxY?: number; radius?: number; pushY?: number; speed?: number; phase?: number; spawnMode?: 'legacy' | 'proximity'; triggerAhead?: number; repeatSeconds?: number; signKind?: SignKind; width?: number; height?: number; depth?: number; length?: number; pitch?: number; yaw?: number; spacing?: number; model?: 'box' | 'building_01' };
 const SIGN_KINDS = ['wallVertical', 'wallRound', 'wallWide', 'roofWide', 'groundTall', 'groundRound'] as const;
 type SignKind = typeof SIGN_KINDS[number];
@@ -2287,6 +2290,7 @@ async function start(): Promise<void> {
   let drag: Drag | null = null;
   let airDrag: AirDrag | null = null;
   let airInputX = 0;           // Screen axis: right is positive.
+  let hasSteeredInFlight = false;
   let touchingGround = false;
   let hitCount = 0;
   let playCoins = 0;
@@ -2502,6 +2506,7 @@ async function start(): Promise<void> {
     releasePointer();
     pressedKeys.clear();
     touchingGround = false;
+    hasSteeredInFlight = false;
     routeSamples.length = 0; routeEvents.length = 0; routeSampleAccumulator = 0; routeResult = '未終了';
     hitCount = 0;
     playCoins = 0;
@@ -2647,12 +2652,14 @@ async function start(): Promise<void> {
     const isTruePerfect = profile.grade === 'PERFECT' && centerScore >= CONFIG.perfectDashScore;
     const launchSpeed = isTruePerfect ? normalLaunchSpeed * CONFIG.perfectDashMultiplier : normalLaunchSpeed;
     const velocity = launchComponents(launchSpeed, profile.elevationDegrees, yaw);
-    body!.linearVelocity = new pc.Vec3(velocity.x, velocity.y, velocity.z);
+    // Faster travel is the Z component: Y trajectory remains compatible with authored rings.
+    const launchForward = velocity.z * FORWARD_PACE;
+    body!.linearVelocity = new pc.Vec3(velocity.x, velocity.y, launchForward);
     if (isTruePerfect) {
       const base = launchComponents(normalLaunchSpeed, profile.elevationDegrees, yaw);
       perfectDashSeconds = CONFIG.perfectDashSeconds;
-      perfectDashBaseHorizontal = Math.hypot(base.x, base.z);
-      perfectDashDecayPerSecond = Math.max(0, Math.hypot(velocity.x, velocity.z) - perfectDashBaseHorizontal) / CONFIG.perfectDashSeconds;
+      perfectDashBaseHorizontal = Math.hypot(base.x, base.z * FORWARD_PACE);
+      perfectDashDecayPerSecond = Math.max(0, Math.hypot(velocity.x, launchForward) - perfectDashBaseHorizontal) / CONFIG.perfectDashSeconds;
       const node = document.createElement('div');
       node.className = 'launch-perfect';
       node.textContent = 'PERFECT!';
@@ -2734,20 +2741,20 @@ async function start(): Promise<void> {
   function updateAirSteering(dt: number): void {
     const clearance = heightAboveSurface();
     if (touchingGround || clearance <= 0.12) return;
-
     const input = steeringInput();
-    // Releasing the pointer does not steer back toward center.
-    // X velocity changes only while the player is actively steering.
-    if (Math.abs(input) < 0.01) return;
+    if (Math.abs(input) > 0.035) hasSteeredInFlight = true;
 
+    // Launch yaw is preserved until the first steer. Afterwards, a held finger
+    // sets continuous horizontal travel; release smoothly stops sideways motion.
+    if (!hasSteeredInFlight) return;
     const v = body!.linearVelocity;
     const controlScale = percent('airControl');
-    const accelerationWorldX = -input * CONFIG.airControlAcceleration * controlScale; // Screen-right = world -X.
-    const nextX = clamp(v.x + accelerationWorldX * dt,
-      -CONFIG.airControlMaximumSpeedX * controlScale, CONFIG.airControlMaximumSpeedX * controlScale);
+    const targetX = -input * CONFIG.airControlMaximumSpeedX * FORWARD_PACE * controlScale;
+    const response = CONFIG.airControlAcceleration * FORWARD_PACE * controlScale * (Math.abs(input) > 0.035 ? 3.3 : 5.0);
+    const nextX = v.x + clamp(targetX - v.x, -response * dt, response * dt);
     velocityBuffer.set(nextX, v.y, v.z);
     body!.linearVelocity = velocityBuffer;
-    body!.activate();
+    if (Math.abs(nextX - v.x) > 0.001) body!.activate();
   }
 
   function updateRivals(dt: number): void {
@@ -3063,7 +3070,7 @@ async function start(): Promise<void> {
         v.x,
         // Ring lift is always additive to the current vertical velocity.
         v.y + ringLift,
-        Math.min(CONFIG.ringMaximumSpeedZ * percent('ringBoost'), Math.max(v.z, CONFIG.ringMinimumSpeedZ) + ringBoost),
+        Math.min(CONFIG.ringMaximumSpeedZ * FORWARD_PACE * percent('ringBoost'), Math.max(v.z, CONFIG.ringMinimumSpeedZ * FORWARD_PACE) + ringBoost * FORWARD_PACE),
       );
       body!.linearVelocity = velocityBuffer;
       body!.activate();
@@ -3189,11 +3196,11 @@ async function start(): Promise<void> {
       return;
     }
 
-    if (v.z <= CONFIG.minimumAirForwardSpeed) return;
+    if (v.z <= CONFIG.minimumAirForwardSpeed * FORWARD_PACE) return;
     const decel = fuelSeconds > 0
       ? CONFIG.fueledForwardDeceleration
       : CONFIG.coastForwardDeceleration;
-    const nextZ = Math.max(CONFIG.minimumAirForwardSpeed, v.z - decel * dt);
+    const nextZ = Math.max(CONFIG.minimumAirForwardSpeed * FORWARD_PACE, v.z - decel * FORWARD_PACE * dt);
     velocityBuffer.set(v.x, v.y, nextZ);
     body!.linearVelocity = velocityBuffer;
   }
@@ -3223,9 +3230,9 @@ async function start(): Promise<void> {
       return;
     }
     const v = body!.linearVelocity;
-    const boostedZ = Math.min(CONFIG.jetMaximumSpeedZ * percent('jetTopSpeed'), Math.max(v.z, 0) + CONFIG.jetForwardBoost * percent('jetForward'));
+    const boostedZ = Math.min(CONFIG.jetMaximumSpeedZ * FORWARD_PACE * percent('jetTopSpeed'), Math.max(v.z, 0) + CONFIG.jetForwardBoost * FORWARD_PACE * percent('jetForward'));
     const jetElevation = CONFIG.jetElevationDegrees * percent('jetClimb');
-    const targetY = boostedZ * Math.tan(jetElevation * Math.PI / 180);
+    const targetY = (boostedZ / FORWARD_PACE) * Math.tan(jetElevation * Math.PI / 180);
     velocityBuffer.set(v.x, Math.max(v.y, targetY), boostedZ);
     body!.linearVelocity = velocityBuffer;
     body!.activate();
@@ -3245,7 +3252,7 @@ async function start(): Promise<void> {
     const v = body!.linearVelocity;
     if (jetActiveSeconds > 0) {
       jetActiveSeconds = Math.max(0, jetActiveSeconds - dt);
-      const targetY = Math.max(0.01, Math.abs(v.z)) * Math.tan(CONFIG.jetElevationDegrees * Math.PI / 180);
+      const targetY = Math.max(0.01, Math.abs(v.z) / FORWARD_PACE) * Math.tan(CONFIG.jetElevationDegrees * Math.PI / 180);
       const alpha = 1 - Math.exp(-CONFIG.pitchResponse * dt);
       // JET pitch control may raise a shallow climb, but it must never pull down a stronger
       // upward velocity created by JET + ring stacking.
@@ -3269,7 +3276,7 @@ async function start(): Promise<void> {
     const dy = event.clientY - airDrag.startY;
     airDrag.maximumMovement = Math.max(airDrag.maximumMovement, Math.hypot(dx, dy));
     if (airDrag.maximumMovement > CONFIG.tapMaximumPixels) airDrag.dragging = true;
-    const deadzone = 10;
+    const deadzone = 6;
     const beyondDeadzone = Math.sign(dx) * Math.max(0, Math.abs(dx) - deadzone);
     airInputX = clamp(beyondDeadzone / airDrag.controlPixels, -1, 1);
   }
@@ -3308,7 +3315,7 @@ async function start(): Promise<void> {
     } else {
       airDrag = {
         id: event.pointerId, startX: event.clientX, startY: event.clientY,
-        startedAt: event.timeStamp, controlPixels: Math.max(40, Math.min(100, rect.width * 0.22)),
+        startedAt: event.timeStamp, controlPixels: Math.max(36, Math.min(76, rect.width * 0.20)),
         maximumMovement: 0, dragging: false,
       };
       canvas.setPointerCapture(event.pointerId);
