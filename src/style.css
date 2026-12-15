@@ -761,3 +761,17 @@ h1 { margin: 0; font-size: clamp(16px, 4.4vw, 21px); line-height: 1.45; }
   .inventory-grid { -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
   .item-info-button { width: 28px; height: 28px; font-size: 15px; }
 }
+
+/* STEP 41: restrained PS1 neon Tokyo UI accents; no control layout changes. */
+.jet-button:not(:disabled) {
+  background: linear-gradient(140deg, #6a398f, #ba438f 56%, #e37d91);
+  border-color: #90deee;
+  box-shadow: 0 0 0 3px rgba(47, 23, 70, .32), 0 0 19px rgba(213, 85, 196, .55), 0 8px 24px rgba(0,0,0,.36);
+}
+#app[data-phase="ready"] .power-track, #app[data-phase="aiming"] .power-track {
+  border-color: rgba(139, 230, 240, .8);
+}
+#power-fill { background: #f77fbd; }
+#app[data-phase="flying"] .top-panel, #app[data-phase="ready"] .top-panel {
+  text-shadow: 0 1px 1px #131327, 0 0 8px rgba(54, 16, 101, .82);
+}
