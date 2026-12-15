@@ -1,7 +1,7 @@
 /**
- * STEP 41: pixel-textured, low-poly Tokyo art kit.
- * Purely visual. No colliders or player physics live in this module.
- * All textures are generated locally in 64x128 / 64x64 canvases, with nearest sampling.
+ * STEP 41B: rainy retro Tokyo, PS1-era chunky pixel art.
+ * All assets are deterministic, generated locally and visual-only.
+ * Collision is owned by the stage / main.ts.
  */
 import * as pc from 'playcanvas';
 
@@ -10,6 +10,7 @@ export type NeoTokyoArt = {
   signs: pc.StandardMaterial[];
   roofs: pc.StandardMaterial[];
   road: pc.StandardMaterial;
+  puddles: pc.StandardMaterial[];
   sidewalk: pc.StandardMaterial;
   lane: pc.StandardMaterial;
   edgeGlow: pc.StandardMaterial;
@@ -18,131 +19,147 @@ export type NeoTokyoArt = {
 };
 
 export function createNeoTokyoArt(app: pc.Application): NeoTokyoArt {
-  const swatches = [
-    { wall: '#141d35', shade: '#1e2c43', glow: '#f069c9', windows: ['#6fc9e8', '#ffb27a', '#ba8ce5'] },
-    { wall: '#1b2440', shade: '#27334b', glow: '#58e4e9', windows: ['#73dce6', '#e9b0c9', '#e6ba78'] },
-    { wall: '#241c3e', shade: '#302846', glow: '#e376ff', windows: ['#72cbe0', '#ffa972', '#c996d9'] },
-    { wall: '#14253c', shade: '#23384b', glow: '#ffc084', windows: ['#51bbc5', '#f5ab92', '#c27de5'] },
-    { wall: '#20273b', shade: '#2b354d', glow: '#f464a9', windows: ['#5adfdc', '#ffd18e', '#a59dec'] },
-    { wall: '#1e1e32', shade: '#2e2941', glow: '#4fd4d5', windows: ['#74c6dc', '#e5a69e', '#c798f3'] },
-  ] as const;
-
-  // Stable per-tile variation: the same stage data yields identical street art on every device.
-  function random01(seed: number): number {
-    let x = seed | 0;
+  function hash(n: number): number {
+    let x = n | 0;
     x ^= x << 13; x ^= x >>> 17; x ^= x << 5;
-    return ((x >>> 0) % 10000) / 10000;
-  }
-  function canvasTexture(width: number, height: number, draw: (ctx: CanvasRenderingContext2D) => void): pc.Texture {
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext('2d');
-    if (ctx) { ctx.imageSmoothingEnabled = false; draw(ctx); }
-    const texture = new pc.Texture(app.graphicsDevice, { width, height, mipmaps: false });
-    texture.minFilter = pc.FILTER_NEAREST;
-    texture.magFilter = pc.FILTER_NEAREST;
-    texture.addressU = pc.ADDRESS_CLAMP_TO_EDGE;
-    texture.addressV = pc.ADDRESS_CLAMP_TO_EDGE;
-    texture.setSource(canvas);
-    return texture;
-  }
-  function texturedMaterial(texture: pc.Texture, glow: number): pc.StandardMaterial {
-    const mat = new pc.StandardMaterial();
-    mat.diffuse = new pc.Color(0.95, 0.95, 1);
-    mat.diffuseMap = texture;
-    mat.emissiveMap = texture;
-    mat.emissive = new pc.Color(glow, glow, glow);
-    mat.gloss = 8;
-    mat.update();
-    return mat;
-  }
-  function flat(hex: string, emissive = 0): pc.StandardMaterial {
-    const rgb = hex.replace('#', '');
-    const color = new pc.Color(parseInt(rgb.slice(0, 2), 16) / 255,
-      parseInt(rgb.slice(2, 4), 16) / 255, parseInt(rgb.slice(4, 6), 16) / 255);
-    const mat = new pc.StandardMaterial();
-    mat.diffuse = color;
-    mat.emissive = color.clone().mulScalar(emissive);
-    mat.gloss = 10;
-    mat.update();
-    return mat;
+    return (x >>> 0) / 4294967295;
   }
 
-  const facades = swatches.map((p, variant) => {
-    const texture = canvasTexture(64, 128, (ctx) => {
-      ctx.fillStyle = p.wall;
-      ctx.fillRect(0, 0, 64, 128);
-      // Dirty retro concrete / dither, deliberately low-resolution and inexpensive.
-      for (let n = 0; n < 320; n++) {
-        const x = Math.floor(random01(variant * 901 + n * 17 + 1) * 64);
-        const y = Math.floor(random01(variant * 807 + n * 31 + 2) * 128);
-        ctx.fillStyle = n % 3 === 0 ? '#33415a' : '#111a2b';
-        ctx.fillRect(x, y, 1 + n % 2, 1);
+  function texture(w: number, h: number, paint: (c: CanvasRenderingContext2D) => void): pc.Texture {
+    const canvas = document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    const c = canvas.getContext('2d');
+    if (c) { c.imageSmoothingEnabled = false; paint(c); }
+    const t = new pc.Texture(app.graphicsDevice, { width: w, height: h, mipmaps: false });
+    t.minFilter = pc.FILTER_NEAREST;
+    t.magFilter = pc.FILTER_NEAREST;
+    t.addressU = pc.ADDRESS_CLAMP_TO_EDGE;
+    t.addressV = pc.ADDRESS_CLAMP_TO_EDGE;
+    t.setSource(canvas);
+    return t;
+  }
+  function painted(t: pc.Texture, glow = 0): pc.StandardMaterial {
+    const m = new pc.StandardMaterial();
+    m.diffuse = new pc.Color(1, 1, 1);
+    m.diffuseMap = t;
+    if (glow) { m.emissive = new pc.Color(glow, glow, glow); m.emissiveMap = t; }
+    m.gloss = 8;
+    m.update();
+    return m;
+  }
+  function solid(hex: string, glow = 0): pc.StandardMaterial {
+    const color = new pc.Color(
+      parseInt(hex.slice(1, 3), 16) / 255,
+      parseInt(hex.slice(3, 5), 16) / 255,
+      parseInt(hex.slice(5, 7), 16) / 255,
+    );
+    const m = new pc.StandardMaterial();
+    m.diffuse = color;
+    m.emissive = color.clone().mulScalar(glow);
+    m.gloss = 8;
+    m.update();
+    return m;
+  }
+
+  const palettes = [
+    { base: '#111a33', shade: '#1d2c45', neon: '#e668bc', windows: ['#66d1e9', '#df95d8', '#e1aa86'] },
+    { base: '#15253d', shade: '#24344a', neon: '#52d5e8', windows: ['#63bfdc', '#f18db8', '#f5c391'] },
+    { base: '#1c1933', shade: '#332842', neon: '#d88aff', windows: ['#9fd1ee', '#eaa78f', '#ca95ed'] },
+    { base: '#101d2c', shade: '#28364b', neon: '#f392a9', windows: ['#5fd8e2', '#eed0ad', '#ef83c0'] },
+    { base: '#151e37', shade: '#283450', neon: '#59d7be', windows: ['#8ae8dc', '#eca1ad', '#a7c7ed'] },
+    { base: '#161929', shade: '#303149', neon: '#eeac86', windows: ['#6bc5e0', '#d986cf', '#ffca9d'] },
+  ];
+  const facades = palettes.map((p, variant) => {
+    const map = texture(32, 64, (c) => {
+      c.fillStyle = p.base; c.fillRect(0, 0, 32, 64);
+      // Big 1-3 px dither clusters survive a small mobile screen.
+      for (let n = 0; n < 145; n++) {
+        const x = Math.floor(hash(variant * 7301 + n * 101) * 32);
+        const y = Math.floor(hash(variant * 1109 + n * 131 + 1) * 64);
+        c.fillStyle = n % 3 ? '#0e1528' : p.shade;
+        c.fillRect(x, y, 1 + n % 3, 1 + (n % 5 === 0 ? 1 : 0));
       }
-      ctx.fillStyle = p.shade;
-      ctx.fillRect(2, 0, 3, 128);
-      ctx.fillRect(60, 0, 3, 128);
-      for (let floor = 0; floor < 11; floor++) {
-        const y = 8 + floor * 10;
-        ctx.fillStyle = '#0b1425';
-        ctx.fillRect(0, y + 7, 64, 2);
+      c.fillStyle = p.shade; c.fillRect(0, 0, 2, 64); c.fillRect(30, 0, 2, 64);
+      for (let floor = 0; floor < 9; floor++) {
+        const y = 5 + floor * 6;
+        c.fillStyle = '#0b1325'; c.fillRect(0, y + 4, 32, 1);
         for (let col = 0; col < 5; col++) {
-          const x = 8 + col * 10;
-          ctx.fillStyle = '#0c1525';
-          ctx.fillRect(x - 1, y - 1, 8, 7);
-          const lit = random01(variant * 113 + floor * 47 + col * 53) > 0.35;
-          ctx.fillStyle = lit ? p.windows[(floor + col + variant) % p.windows.length] : '#243249';
-          ctx.fillRect(x, y, 6, 5);
-          if (lit) {
-            ctx.fillStyle = '#b3e5eb';
-            ctx.fillRect(x, y, 1, 4);
-          }
-          ctx.fillStyle = '#1a2538';
-          ctx.fillRect(x + 3, y, 1, 5);
+          const x = 3 + col * 6;
+          const lit = hash(variant * 991 + floor * 53 + col * 41) > 0.4;
+          c.fillStyle = lit ? p.windows[(col + floor) % p.windows.length] : '#23304a';
+          c.fillRect(x, y, 4, 3);
+          if (lit) { c.fillStyle = '#b7e2eb'; c.fillRect(x, y, 1, 2); }
+          c.fillStyle = '#172135'; c.fillRect(x + 2, y, 1, 3);
         }
       }
-      // Distinctive vertical colored accent like a stacked neon sign.
-      ctx.fillStyle = p.glow;
-      ctx.fillRect(57, 21, 2, variant % 2 ? 65 : 39);
-      ctx.fillStyle = '#49546e';
-      ctx.fillRect(58, 0, 2, 18);
-      ctx.fillRect(58, 104, 2, 24);
+      c.fillStyle = p.neon;
+      c.fillRect(28, variant % 2 === 0 ? 10 : 25, 1, 21);
+      // Damp pixel stains read as rain streaks rather than high-poly normals.
+      c.fillStyle = '#31415e';
+      c.fillRect(7, 13, 1, 3); c.fillRect(23, 37, 1, 4);
+      c.fillStyle = '#0a1324'; c.fillRect(0, 59, 32, 5);
     });
-    return texturedMaterial(texture, 0.21);
+    return painted(map, 0.20);
   });
 
-  // Build sign textures as baked pixel art, not HTML overlays: perspective follows the buildings.
-  const shopNames = ['ラーメン', 'カラオケ', '居酒屋', '喫茶', 'ゲーム', '電気街', '寿司', 'バー'];
-  const signColors = ['#ef70ca', '#57ddeb', '#eec16c', '#b58dff', '#67edb0', '#fa8aab'];
-  const signs = shopNames.map((word, i) => {
-    const tex = canvasTexture(64, 128, (ctx) => {
-      ctx.fillStyle = '#11122b'; ctx.fillRect(0, 0, 64, 128);
-      ctx.fillStyle = signColors[i % signColors.length];
-      ctx.fillRect(3, 3, 58, 122);
-      ctx.fillStyle = '#251735'; ctx.fillRect(7, 7, 50, 114);
-      ctx.fillStyle = '#342143'; ctx.fillRect(11, 11, 42, 106);
-      ctx.fillStyle = signColors[i % signColors.length];
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.font = 'bold 18px sans-serif';
-      Array.from(word).forEach((char, j) => {
-        const y = 20 + j * Math.min(22, 85 / word.length);
-        ctx.fillText(char, 32, y, 38);
-      });
-      ctx.fillRect(18, 106, 28, 2);
-      ctx.fillRect(23, 112, 18, 2);
+  const names = ['ラーメン', 'カラオケ', '居酒屋', '喫茶', 'ゲーム', '電気街', '寿司', 'バー'];
+  const neon = ['#f47ecf', '#63dfe7', '#ffb676', '#c7a4ff', '#8be9d4', '#f18ca1'];
+  const signs = names.map((word, index) => {
+    const map = texture(40, 96, (c) => {
+      c.fillStyle = '#0b1229'; c.fillRect(0, 0, 40, 96);
+      c.fillStyle = neon[index % neon.length]; c.fillRect(1, 1, 38, 94);
+      c.fillStyle = '#201633'; c.fillRect(4, 4, 32, 88);
+      c.fillStyle = '#3b2a4a'; c.fillRect(7, 7, 26, 82);
+      c.fillStyle = neon[index % neon.length];
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      const chars = Array.from(word);
+      c.font = 'bold 12px sans-serif';
+      chars.forEach((ch, j) => c.fillText(ch, 20, 16 + j * Math.min(16, 65 / chars.length), 27));
+      c.fillStyle = '#6ee9e0'; c.fillRect(8, 86, 24, 2);
     });
-    return texturedMaterial(tex, 0.75);
+    return painted(map, 0.68);
   });
-  const roofs = [flat('#182338'), flat('#22283c'), flat('#2b2440')];
-  const trim = [flat('#fc73c0', 0.75), flat('#5cd9e4', 0.75), flat('#e3a464', 0.55)];
+
+  // Baked rain reflections: reflection patches are intentionally blocky, not real-time SSR.
+  // This avoids a massive cost on older phones and reads correctly in perspective.
+  const road = painted(texture(48, 48, (c) => {
+    c.fillStyle = '#10192b'; c.fillRect(0, 0, 48, 48);
+    for (let n = 0; n < 180; n++) {
+      const x = Math.floor(hash(n * 59 + 22) * 48);
+      const y = Math.floor(hash(n * 67 + 99) * 48);
+      c.fillStyle = n % 3 === 0 ? '#27304b' : '#171f32';
+      c.fillRect(x, y, 1 + n % 4, 1);
+    }
+    for (let n = 0; n < 21; n++) {
+      const x = Math.floor(hash(n * 57 + 5) * 47);
+      const y = Math.floor(hash(n * 37 + 27) * 48);
+      c.fillStyle = n % 3 === 0 ? '#3e6176' : '#302d5a';
+      c.fillRect(x, y, 1 + n % 4, 1);
+    }
+  }), 0.07);
+  const puddles = [0, 1, 2, 3].map((variant) => painted(texture(32, 32, (c) => {
+    c.fillStyle = '#131d34'; c.fillRect(0, 0, 32, 32);
+    for (let n = 0; n < 38; n++) {
+      const x = Math.floor(hash(variant * 97 + n * 71) * 30);
+      const y = Math.floor(hash(variant * 191 + n * 51 + 7) * 32);
+      c.fillStyle = n % 4 === 0 ? '#b14a8c' : n % 4 === 1 ? '#39759a'
+        : n % 4 === 2 ? '#3aa0aa' : '#493973';
+      c.fillRect(x, y, 1 + (n % 3), 1 + (n % 6 === 0 ? 3 : 0));
+    }
+    for (let n = 0; n < 6; n++) {
+      const y = 5 + n * 4;
+      c.fillStyle = n % 2 === 0 ? '#ab4d8f' : '#3d91a2';
+      c.fillRect(5 + (n * 7 + variant * 3) % 18, y, 3 + (n % 3) * 3, 1);
+    }
+  }), 0.25));
+
   return {
-    facades, signs, roofs,
-    road: flat('#1e2437'),
-    sidewalk: flat('#394058'),
-    lane: flat('#c69a71', 0.16),
-    edgeGlow: flat('#4f9eac', 0.36),
-    lamp: flat('#f2a879', 1.1),
-    trim,
+    facades, signs, road, puddles,
+    roofs: [solid('#182338'), solid('#22283c'), solid('#24203d')],
+    sidewalk: solid('#273247'),
+    lane: solid('#9f8064', 0.17),
+    edgeGlow: solid('#3e9ca4', 0.3),
+    lamp: solid('#e8a676', 1.2),
+    trim: [solid('#ed71bb', 0.74), solid('#51bfcf', 0.74), solid('#e6a46b', 0.55)],
   };
 }
