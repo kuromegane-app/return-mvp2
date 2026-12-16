@@ -2305,6 +2305,7 @@ async function start(): Promise<void> {
   let phase: Phase = 'loading';
   let drag: Drag | null = null;
   let airDrag: AirDrag | null = null;
+  let airDragOwner: HTMLElement | null = null;
   let airInputX = 0;           // Screen axis: right is positive.
   let hasSteeredInFlight = false;
   let touchingGround = false;
@@ -2431,11 +2432,13 @@ async function start(): Promise<void> {
 
   function releasePointer(): void {
     const id = drag?.id ?? airDrag?.id;
+    const owner = drag ? canvas : airDragOwner;
     // Clear BEFORE releasing capture: lostpointercapture can fire synchronously.
     drag = null;
     airDrag = null;
+    airDragOwner = null;
     airInputX = 0;
-    if (id !== undefined && canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+    if (id !== undefined && owner?.hasPointerCapture(id)) owner.releasePointerCapture(id);
   }
 
   function cancelAim(): void {
@@ -2766,8 +2769,11 @@ async function start(): Promise<void> {
     if (!hasSteeredInFlight || Math.abs(input) <= 0.035) return;
     const v = body!.linearVelocity;
     const controlScale = percent('airControl');
-    const targetX = -input * CONFIG.airControlMaximumSpeedX * controlScale;
-    const response = CONFIG.airControlAcceleration * controlScale * 3.3;
+    // STEP 41D: reduce both lateral cruise speed and response to 45%.
+    // Forward 1.9x timeScale and zero release drag remain unchanged.
+    const steeringScale = 0.45;
+    const targetX = -input * CONFIG.airControlMaximumSpeedX * controlScale * steeringScale;
+    const response = CONFIG.airControlAcceleration * controlScale * 3.3 * steeringScale;
     const nextX = v.x + clamp(targetX - v.x, -response * dt, response * dt);
     velocityBuffer.set(nextX, v.y, v.z);
     body!.linearVelocity = velocityBuffer;
@@ -3312,6 +3318,20 @@ async function start(): Promise<void> {
     message.textContent = `発射方向 ${Math.round(yaw)}°。キーを離すと角度を保持します。`;
   }
 
+  function beginAirDrag(event: PointerEvent, owner: HTMLElement): void {
+    if (drag || airDrag || phase !== 'flying' || document.hidden ||
+        !event.isPrimary || event.button !== 0) return;
+    event.preventDefault();
+    const rect = canvas.getBoundingClientRect();
+    airDrag = {
+      id: event.pointerId, startX: event.clientX, startY: event.clientY,
+      startedAt: event.timeStamp, controlPixels: Math.max(36, Math.min(76, rect.width * 0.20)),
+      maximumMovement: 0, dragging: false,
+    };
+    airDragOwner = owner;
+    owner.setPointerCapture(event.pointerId);
+  }
+
   canvas.addEventListener('pointerdown', (event: PointerEvent) => {
     if (drag || airDrag || !event.isPrimary || event.button !== 0 || document.hidden) return;
     if (phase !== 'ready' && phase !== 'flying') return;
@@ -3330,13 +3350,28 @@ async function start(): Promise<void> {
       swingMeter = 0;
       updateDrag(event);
     } else {
-      airDrag = {
-        id: event.pointerId, startX: event.clientX, startY: event.clientY,
-        startedAt: event.timeStamp, controlPixels: Math.max(36, Math.min(76, rect.width * 0.20)),
-        maximumMovement: 0, dragging: false,
-      };
-      canvas.setPointerCapture(event.pointerId);
+      beginAirDrag(event, canvas);
     }
+  }, eventOptions);
+
+  // The JET button is also a flight-steering surface. A drag changes course
+  // without firing JET; a short stationary tap fires JET as usual.
+  jetButton.addEventListener('pointerdown', (event: PointerEvent) => {
+    beginAirDrag(event, jetButton);
+  }, eventOptions);
+  jetButton.addEventListener('pointermove', (event: PointerEvent) => {
+    if (!airDrag || airDragOwner !== jetButton || event.pointerId !== airDrag.id) return;
+    event.preventDefault();
+    updateAirDrag(event);
+  }, eventOptions);
+  jetButton.addEventListener('pointerup', (event: PointerEvent) => {
+    if (!airDrag || airDragOwner !== jetButton || event.pointerId !== airDrag.id) return;
+    event.preventDefault();
+    updateAirDrag(event);
+    const shortTap = !airDrag.dragging &&
+      event.timeStamp - airDrag.startedAt <= Math.max(300, CONFIG.tapMaximumMilliseconds);
+    releasePointer();
+    if (shortTap) requestJet();
   }, eventOptions);
 
   canvas.addEventListener('pointermove', (event: PointerEvent) => {
@@ -3376,6 +3411,8 @@ async function start(): Promise<void> {
   }
   canvas.addEventListener('pointercancel', cancelMatchingPointer, eventOptions);
   canvas.addEventListener('lostpointercapture', cancelMatchingPointer, eventOptions);
+  jetButton.addEventListener('pointercancel', cancelMatchingPointer, eventOptions);
+  jetButton.addEventListener('lostpointercapture', cancelMatchingPointer, eventOptions);
   canvas.addEventListener('contextmenu', (event) => event.preventDefault(), eventOptions);
   window.addEventListener('blur', cancelAim, eventOptions);
   window.addEventListener('keydown', (event: KeyboardEvent) => {
@@ -3429,7 +3466,11 @@ async function start(): Promise<void> {
     if (document.hidden) cancelAim();
     app.timeScale = phase === 'flying' && !document.hidden ? FORWARD_PACE : 0;
   }, eventOptions);
-  jetButton.addEventListener('click', () => requestJet(), eventOptions);
+  // Pointer taps are handled by pointerup to avoid JET on swipes.
+  // detail=0 preserves keyboard and assistive-technology activation.
+  jetButton.addEventListener('click', (event: MouseEvent) => {
+    if (event.detail === 0) requestJet();
+  }, eventOptions);
   const playTokyo = () => { hideMenus(); reset(); canvas.focus({ preventScroll: true }); };
   homePlay.addEventListener('click', playTokyo, eventOptions);
   homeStage.addEventListener('click', showStageSelect, eventOptions);
