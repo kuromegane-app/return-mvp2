@@ -2757,16 +2757,17 @@ async function start(): Promise<void> {
     root!.dataset.jet = jetAvailable ? 'ready' : 'used';
   }
 
+  const steeringThreshold = 0.035;
   function updateAirSteering(dt: number): void {
     const clearance = heightAboveSurface();
     if (touchingGround || clearance <= 0.12) return;
     const input = steeringInput();
-    if (Math.abs(input) > 0.035) hasSteeredInFlight = true;
+    if (Math.abs(input) > steeringThreshold) hasSteeredInFlight = true;
 
     // A held finger selects the lateral flight velocity, not a temporary strafe.
     // When the finger lifts (input=0), preserve the exact current X velocity.
     // No recentering, no release deceleration, no artificial air resistance.
-    if (!hasSteeredInFlight || Math.abs(input) <= 0.035) return;
+    if (!hasSteeredInFlight || Math.abs(input) <= steeringThreshold) return;
     const v = body!.linearVelocity;
     const controlScale = percent('airControl');
     // STEP 41D: reduce both lateral cruise speed and response to 45%.
@@ -3298,10 +3299,13 @@ async function start(): Promise<void> {
     const dx = event.clientX - airDrag.startX;
     const dy = event.clientY - airDrag.startY;
     airDrag.maximumMovement = Math.max(airDrag.maximumMovement, Math.hypot(dx, dy));
-    if (airDrag.maximumMovement > CONFIG.tapMaximumPixels) airDrag.dragging = true;
     const deadzone = 6;
     const beyondDeadzone = Math.sign(dx) * Math.max(0, Math.abs(dx) - deadzone);
     airInputX = clamp(beyondDeadzone / airDrag.controlPixels, -1, 1);
+    // Once steering starts, returning to the origin must not fire JET on release.
+    if (Math.abs(airInputX) > steeringThreshold || airDrag.maximumMovement > CONFIG.tapMaximumPixels) {
+      airDrag.dragging = true;
+    }
   }
 
   function updateKeyboardLaunchAim(): void {
