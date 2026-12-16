@@ -775,3 +775,52 @@ h1 { margin: 0; font-size: clamp(16px, 4.4vw, 21px); line-height: 1.45; }
 #app[data-phase="flying"] .top-panel, #app[data-phase="ready"] .top-panel {
   text-shadow: 0 1px 1px #131327, 0 0 8px rgba(54, 16, 101, .82);
 }
+
+/* STEP 41B: thumb reach and rainy PS1 street mood.
+   CSS millimetres are reference units (~3.78 CSS px/mm); on mobile the
+   perceptual size differs slightly by physical device/browser zoom. */
+.jet-button {
+  width: calc(104px + 5mm);
+  height: calc(104px + 5mm);
+  bottom: max(calc(28px + 10mm), calc(env(safe-area-inset-bottom) + 28px + 10mm));
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+@media (max-width: 720px) {
+  .jet-button {
+    width: calc(112px + 5mm);
+    height: calc(112px + 5mm);
+    bottom: max(calc(24px + 10mm), calc(env(safe-area-inset-bottom) + 24px + 10mm));
+  }
+}
+@media (max-height: 640px) {
+  .jet-button {
+    width: calc(94px + 5mm);
+    height: calc(94px + 5mm);
+    bottom: max(calc(18px + 10mm), calc(env(safe-area-inset-bottom) + 18px + 10mm));
+  }
+}
+
+/* Retro rain grain between game canvas and HUD; purely cosmetic. */
+#app[data-phase="flying"]::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  opacity: .16;
+  background:
+    repeating-linear-gradient(112deg,
+      transparent 0 24px,
+      rgba(148, 195, 240, .26) 24px 25px,
+      transparent 25px 41px);
+  background-size: 80px 170px;
+  animation: neon-rain 1.4s linear infinite;
+}
+@keyframes neon-rain {
+  from { background-position: 0 -170px; }
+  to { background-position: 14px 170px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #app[data-phase="flying"]::after { animation: none; }
+}
