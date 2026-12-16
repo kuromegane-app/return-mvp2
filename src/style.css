@@ -802,3 +802,14 @@ h1 { margin: 0; font-size: clamp(16px, 4.4vw, 21px); line-height: 1.45; }
 }
 
 /* STEP 41C: no falling-rain overlay. Wet-ground reflections remain on the 3D road. */
+
+/* STEP 41D: dragging across the JET circle must steer like dragging the canvas. */
+#app[data-phase="flying"] .jet-button {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#app[data-phase="flying"] .jet-button:disabled {
+  /* When JET is spent, steer through its location on the canvas underneath. */
+  pointer-events: none;
+}
