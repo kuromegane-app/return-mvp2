@@ -61,45 +61,111 @@ export function createNeoTokyoArt(app: pc.Application): NeoTokyoArt {
     return m;
   }
 
+  // Per-building architecture: window geometry stays uniform across a building,
+  // while the *light inside each room* varies. No orange/yellow window palettes.
   const palettes = [
-    { base: '#111a33', shade: '#1d2c45', neon: '#e668bc', windows: ['#66d1e9', '#df95d8', '#e1aa86'] },
-    { base: '#15253d', shade: '#24344a', neon: '#52d5e8', windows: ['#63bfdc', '#f18db8', '#f5c391'] },
-    { base: '#1c1933', shade: '#332842', neon: '#d88aff', windows: ['#9fd1ee', '#eaa78f', '#ca95ed'] },
-    { base: '#101d2c', shade: '#28364b', neon: '#f392a9', windows: ['#5fd8e2', '#eed0ad', '#ef83c0'] },
-    { base: '#151e37', shade: '#283450', neon: '#59d7be', windows: ['#8ae8dc', '#eca1ad', '#a7c7ed'] },
-    { base: '#161929', shade: '#303149', neon: '#eeac86', windows: ['#6bc5e0', '#d986cf', '#ffca9d'] },
+    { base: '#162036', shade: '#253249', neon: '#db67ba', windows: ['#4ca6d8','#6ccddb','#b8559e','#a6c4ed','#6d78c9'] },
+    { base: '#131e33', shade: '#25354b', neon: '#4bd4df', windows: ['#51b5e3','#72d4df','#b65eaa','#536fb1','#d3e4fa'] },
+    { base: '#1e2036', shade: '#34334e', neon: '#b687e9', windows: ['#5dbbd6','#8bc8ea','#c25693','#9d7bd6','#4c9cbd'] },
+    { base: '#111e30', shade: '#26394a', neon: '#ea699b', windows: ['#60d0e0','#4e99d4','#c75d84','#8cb5d3','#6469b0'] },
+    { base: '#192037', shade: '#303753', neon: '#49d5c6', windows: ['#55b4d5','#6fb2ec','#a254a0','#c2d5ef','#438cbd'] },
+    { base: '#1a1d31', shade: '#302b44', neon: '#db76c2', windows: ['#65c3e4','#ac84d6','#c45586','#89b9d4','#65b4c0'] },
   ];
+  const facadeWidth = 48, facadeHeight = 96;
   const facades = palettes.map((p, variant) => {
-    const map = texture(32, 64, (c) => {
-      c.fillStyle = p.base; c.fillRect(0, 0, 32, 64);
-      // Big 1-3 px dither clusters survive a small mobile screen.
-      for (let n = 0; n < 145; n++) {
-        const x = Math.floor(hash(variant * 7301 + n * 101) * 32);
-        const y = Math.floor(hash(variant * 1109 + n * 131 + 1) * 64);
-        c.fillStyle = n % 3 ? '#0e1528' : p.shade;
-        c.fillRect(x, y, 1 + n % 3, 1 + (n % 5 === 0 ? 1 : 0));
+    // Every window in this facade obeys the SAME size, shape and floor grid.
+    // The array is per-building style, not randomized per room.
+    const geometry = [
+      { w: 5, h: 5 }, // mid-rise apartment: square windows
+      { w: 6, h: 3 }, // office block: horizontal windows
+      { w: 4, h: 6 }, // narrow vertical windows
+      { w: 6, h: 5 }, // wide residential building
+      { w: 5, h: 4 },
+      { w: 4, h: 5 },
+    ][variant];
+    function draw(c: CanvasRenderingContext2D, glowOnly: boolean): void {
+      // Split diffuse and emission: dark concrete cannot drown out the lit windows.
+      c.fillStyle = glowOnly ? '#000000' : p.base;
+      c.fillRect(0, 0, facadeWidth, facadeHeight);
+      if (!glowOnly) {
+        for (let n = 0; n < 240; n++) {
+          const x = Math.floor(hash(variant * 7301 + n * 101) * facadeWidth);
+          const y = Math.floor(hash(variant * 1109 + n * 131 + 1) * facadeHeight);
+          c.fillStyle = n % 3 ? '#11182b' : p.shade;
+          c.fillRect(x, y, 1 + n % 3, 1 + (n % 5 === 0 ? 1 : 0));
+        }
+        c.fillStyle = p.shade;
+        c.fillRect(0, 0, 2, facadeHeight);
+        c.fillRect(facadeWidth - 2, 0, 2, facadeHeight);
       }
-      c.fillStyle = p.shade; c.fillRect(0, 0, 2, 64); c.fillRect(30, 0, 2, 64);
-      for (let floor = 0; floor < 9; floor++) {
-        const y = 5 + floor * 6;
-        c.fillStyle = '#0b1325'; c.fillRect(0, y + 4, 32, 1);
+      for (let floor = 0; floor < 10; floor++) {
+        const y = 6 + floor * 9;
+        if (!glowOnly) {
+          c.fillStyle = '#0e182a';
+          c.fillRect(0, y + 6, facadeWidth, 2);
+        }
         for (let col = 0; col < 5; col++) {
-          const x = 3 + col * 6;
-          const lit = hash(variant * 991 + floor * 53 + col * 41) > 0.4;
-          c.fillStyle = lit ? p.windows[(col + floor) % p.windows.length] : '#23304a';
-          c.fillRect(x, y, 4, 3);
-          if (lit) { c.fillStyle = '#b7e2eb'; c.fillRect(x, y, 1, 2); }
-          c.fillStyle = '#172135'; c.fillRect(x + 2, y, 1, 3);
+          const x = 5 + col * 9;
+          const state = hash(variant * 7907 + floor * 331 + col * 79 + 11);
+          const light = hash(variant * 1187 + floor * 97 + col * 631);
+          const lit = state > 0.26;
+          // Offset window shades suggest rooms, not tiny drawings of TVs or aquariums.
+          const paletteIndex = Math.floor(light * p.windows.length) % p.windows.length;
+          const glass = p.windows[paletteIndex];
+          if (!glowOnly) {
+            c.fillStyle = '#070f1e';
+            c.fillRect(x - 1, y - 1, geometry.w + 2, geometry.h + 2);
+            c.fillStyle = lit ? glass : '#1b2a3f';
+            c.fillRect(x, y, geometry.w, geometry.h);
+          } else if (lit) {
+            c.fillStyle = state > 0.40 ? glass : '#192e46';
+            c.fillRect(x, y, geometry.w, geometry.h);
+          } else {
+            continue;
+          }
+
+          // Nonuniform light inside *uniform* window frames: shaded curtains,
+          // partial cool highlights and muted secondary reflected colors.
+          const dim = state < 0.40;
+          const tint = p.windows[(paletteIndex + 2 + floor % 2) % p.windows.length];
+          if (!glowOnly) {
+            c.fillStyle = '#142238';
+            c.fillRect(x, y, 1, geometry.h);
+            c.fillStyle = '#101b31';
+            c.fillRect(x, y + geometry.h - 1, geometry.w, 1);
+          }
+          if (!dim && light > 0.25) {
+            c.fillStyle = tint;
+            const stripeWidth = Math.max(1, Math.floor(geometry.w * (light > 0.68 ? 0.55 : 0.33)));
+            c.fillRect(x + geometry.w - stripeWidth, y + 1, stripeWidth, Math.max(1, geometry.h - 2));
+          }
+          if (!dim && light > 0.55) {
+            c.fillStyle = '#abcfe1';
+            c.fillRect(x + 1, y + 1, 1, Math.max(1, geometry.h - 2));
+          }
+          if (!glowOnly) {
+            c.fillStyle = '#111b30';
+            if (geometry.w > 4) c.fillRect(x + Math.floor(geometry.w / 2), y, 1, geometry.h);
+          }
         }
       }
-      c.fillStyle = p.neon;
-      c.fillRect(28, variant % 2 === 0 ? 10 : 25, 1, 21);
-      // Damp pixel stains read as rain streaks rather than high-poly normals.
-      c.fillStyle = '#31415e';
-      c.fillRect(7, 13, 1, 3); c.fillRect(23, 37, 1, 4);
-      c.fillStyle = '#0a1324'; c.fillRect(0, 59, 32, 5);
-    });
-    return painted(map, 0.20);
+      // Sparse vertical neon lines on the building, distinct from the windows.
+      c.fillStyle = glowOnly ? p.neon : p.shade;
+      c.fillRect(45, variant % 2 === 0 ? 16 : 43, 1, 30);
+      if (!glowOnly) {
+        c.fillStyle = '#0c1324';
+        c.fillRect(0, 91, facadeWidth, 5);
+      }
+    }
+    const diffuse = texture(facadeWidth, facadeHeight, (c) => draw(c, false));
+    const emissive = texture(facadeWidth, facadeHeight, (c) => draw(c, true));
+    const mat = painted(diffuse);
+    // The first iteration used emissive=0.2 for the whole facade and the windows
+    // looked black on mobile. Isolate window lights and give them a clear signal.
+    mat.emissiveMap = emissive;
+    mat.emissive = new pc.Color(1.55, 1.55, 1.55);
+    mat.update();
+    return mat;
   });
 
   const names = ['ラーメン', 'カラオケ', '居酒屋', '喫茶', 'ゲーム', '電気街', '寿司', 'バー'];
