@@ -2235,7 +2235,8 @@ async function start(): Promise<void> {
   ball.addComponent('collision', { type: 'sphere', radius: CONFIG.radius });
   ball.addComponent('rigidbody', {
     type: 'dynamic', mass: 1, friction: 0.5,
-    restitution: CONFIG.ballRestitution, linearDamping: CONFIG.linearDamping,
+    // No air-drag decay on lateral momentum: releasing touch keeps the flying heading.
+    restitution: CONFIG.ballRestitution, linearDamping: 0,
     angularDamping: CONFIG.angularDamping,
   });
   // Playable collision remains a 0.6m sphere. The low-poly salaryman is visual only.
@@ -2759,13 +2760,14 @@ async function start(): Promise<void> {
     const input = steeringInput();
     if (Math.abs(input) > 0.035) hasSteeredInFlight = true;
 
-    // Launch yaw is preserved until the first steer. Afterwards, a held finger
-    // sets continuous horizontal travel; release smoothly stops sideways motion.
-    if (!hasSteeredInFlight) return;
+    // A held finger selects the lateral flight velocity, not a temporary strafe.
+    // When the finger lifts (input=0), preserve the exact current X velocity.
+    // No recentering, no release deceleration, no artificial air resistance.
+    if (!hasSteeredInFlight || Math.abs(input) <= 0.035) return;
     const v = body!.linearVelocity;
     const controlScale = percent('airControl');
     const targetX = -input * CONFIG.airControlMaximumSpeedX * controlScale;
-    const response = CONFIG.airControlAcceleration * controlScale * (Math.abs(input) > 0.035 ? 3.3 : 5.0);
+    const response = CONFIG.airControlAcceleration * controlScale * 3.3;
     const nextX = v.x + clamp(targetX - v.x, -response * dt, response * dt);
     velocityBuffer.set(nextX, v.y, v.z);
     body!.linearVelocity = velocityBuffer;
