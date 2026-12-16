@@ -761,3 +761,55 @@ h1 { margin: 0; font-size: clamp(16px, 4.4vw, 21px); line-height: 1.45; }
   .inventory-grid { -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
   .item-info-button { width: 28px; height: 28px; font-size: 15px; }
 }
+
+/* STEP 41: restrained PS1 neon Tokyo UI accents; no control layout changes. */
+.jet-button:not(:disabled) {
+  background: linear-gradient(140deg, #6a398f, #ba438f 56%, #e37d91);
+  border-color: #90deee;
+  box-shadow: 0 0 0 3px rgba(47, 23, 70, .32), 0 0 19px rgba(213, 85, 196, .55), 0 8px 24px rgba(0,0,0,.36);
+}
+#app[data-phase="ready"] .power-track, #app[data-phase="aiming"] .power-track {
+  border-color: rgba(139, 230, 240, .8);
+}
+#power-fill { background: #f77fbd; }
+#app[data-phase="flying"] .top-panel, #app[data-phase="ready"] .top-panel {
+  text-shadow: 0 1px 1px #131327, 0 0 8px rgba(54, 16, 101, .82);
+}
+
+/* STEP 41B: thumb reach and rainy PS1 street mood.
+   CSS millimetres are reference units (~3.78 CSS px/mm); on mobile the
+   perceptual size differs slightly by physical device/browser zoom. */
+.jet-button {
+  width: calc(104px + 5mm);
+  height: calc(104px + 5mm);
+  bottom: max(calc(28px + 10mm), calc(env(safe-area-inset-bottom) + 28px + 10mm));
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+@media (max-width: 720px) {
+  .jet-button {
+    width: calc(112px + 5mm);
+    height: calc(112px + 5mm);
+    bottom: max(calc(24px + 10mm), calc(env(safe-area-inset-bottom) + 24px + 10mm));
+  }
+}
+@media (max-height: 640px) {
+  .jet-button {
+    width: calc(94px + 5mm);
+    height: calc(94px + 5mm);
+    bottom: max(calc(18px + 10mm), calc(env(safe-area-inset-bottom) + 18px + 10mm));
+  }
+}
+
+/* STEP 41C: no falling-rain overlay. Wet-ground reflections remain on the 3D road. */
+
+/* STEP 41D: dragging across the JET circle must steer like dragging the canvas. */
+#app[data-phase="flying"] .jet-button {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#app[data-phase="flying"] .jet-button:disabled {
+  /* When JET is spent, steer through its location on the canvas underneath. */
+  pointer-events: none;
+}
