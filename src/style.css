@@ -801,26 +801,4 @@ h1 { margin: 0; font-size: clamp(16px, 4.4vw, 21px); line-height: 1.45; }
   }
 }
 
-/* Retro rain grain between game canvas and HUD; purely cosmetic. */
-#app[data-phase="flying"]::after {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: 3;
-  pointer-events: none;
-  opacity: .16;
-  background:
-    repeating-linear-gradient(112deg,
-      transparent 0 24px,
-      rgba(148, 195, 240, .26) 24px 25px,
-      transparent 25px 41px);
-  background-size: 80px 170px;
-  animation: neon-rain 1.4s linear infinite;
-}
-@keyframes neon-rain {
-  from { background-position: 0 -170px; }
-  to { background-position: 14px 170px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  #app[data-phase="flying"]::after { animation: none; }
-}
+/* STEP 41C: no falling-rain overlay. Wet-ground reflections remain on the 3D road. */
